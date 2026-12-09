@@ -13,11 +13,23 @@ async function loadModule(path) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 }
 
-const { getWeeklyMovements } = await loadModule('../src/hooks/useMovement.ts');
+const { getWeeklyMovements, localMovementDate } = await loadModule('../src/hooks/useMovement.ts');
 
 // Use a known Wednesday so week boundaries are predictable.
 // 2026-10-14 is a Wednesday → week starts Sun 2026-10-11, ends Sat 2026-10-17.
 const TODAY = '2026-10-14';
+
+test('formats dates in the device timezone near the UTC date boundary', () => {
+  const previousTimezone = process.env.TZ;
+  process.env.TZ = 'Asia/Tokyo';
+  try {
+    // 00:30 on Oct 14 in Tokyo is still Oct 13 in UTC.
+    assert.equal(localMovementDate(new Date('2026-10-13T15:30:00.000Z')), '2026-10-14');
+  } finally {
+    if (previousTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTimezone;
+  }
+});
 
 function mkEvent(id, date, time, category = 'Movement', title = 'Walk') {
   return { id, title, event_date: date, event_time: time ?? null, category, notes: null, location: null };
