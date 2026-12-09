@@ -762,11 +762,16 @@ function WorkoutPoseDialog({
     closeBtnRef.current?.focus();
   }, []);
 
+  const handleClose = useCallback(() => {
+    setIsPlaying(false);
+    onClose();
+    window.requestAnimationFrame(() => restoreFocusRef.current?.focus());
+  }, [onClose, restoreFocusRef]);
+
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.stopPropagation();
-      setIsPlaying(false);
-      onClose();
+      handleClose();
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
       goToStep(Math.max(0, stageIndex - 1));
@@ -792,12 +797,7 @@ function WorkoutPoseDialog({
         first.focus();
       }
     }
-  }, [onClose, demo, goToStep, stageIndex]);
-
-  const handleClose = useCallback(() => {
-    onClose();
-    restoreFocusRef.current?.focus();
-  }, [onClose, restoreFocusRef]);
+  }, [handleClose, demo, goToStep, stageIndex]);
 
   if (!demo) return null;
 
@@ -848,6 +848,7 @@ function WorkoutPoseDialog({
           <div
             className="rounded-xl border border-gray-100 bg-slate-50/60 px-2 pt-3 pb-2"
             aria-live="polite"
+            aria-atomic="true"
           >
             <div className="flex items-center justify-between gap-2 px-1">
               <span className="wpm-stage-num">{stageIndex + 1} / {demo.stages.length}</span>
