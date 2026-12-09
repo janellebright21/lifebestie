@@ -34,6 +34,10 @@ interface MovementPageProps {
 
 // ─── Workout pose thumbnail + preview dialog ──────────────────────────────────
 
+const WORKOUT_DEMO_SHEET = '/assets/exec-3ad98760-df7f-4d2d-aba6-3fcf43915e1d.png';
+const SHEET_COLS = 3;
+const SHEET_ROWS = 3;
+
 
 
 const THUMB_TILES: Record<string, { row: number; col: number; alt: string }> = {
@@ -705,8 +709,13 @@ function WorkoutPoseThumb({
       style={{
         width: size,
         height: size,
+        padding: 0,
+        backgroundImage: `url("${WORKOUT_DEMO_SHEET}")`,
+        backgroundSize: `${SHEET_COLS * 100}% ${SHEET_ROWS * 100}%`,
+        backgroundPosition: `${(tile.col / (SHEET_COLS - 1)) * 100}% ${(tile.row / (SHEET_ROWS - 1)) * 100}%`,
+        backgroundRepeat: 'no-repeat',
       }}
-    ><EmmaAvatarSlot expression="encouraging"/></button>
+    />
   );
 }
 
