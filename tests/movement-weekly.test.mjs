@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import ts from 'typescript';
 
 async function loadModule(path) {
@@ -10,25 +11,33 @@ async function loadModule(path) {
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
-  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
+  const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`;
+  return { namespace: await import(moduleUrl), moduleUrl };
 }
 
-const { getWeeklyMovements, localMovementDate } = await loadModule('../src/hooks/useMovement.ts');
+const { namespace: movementModule, moduleUrl: movementModuleUrl } = await loadModule('../src/hooks/useMovement.ts');
+const { getWeeklyMovements, localMovementDate } = movementModule;
 
 // Use a known Wednesday so week boundaries are predictable.
 // 2026-10-14 is a Wednesday → week starts Sun 2026-10-11, ends Sat 2026-10-17.
 const TODAY = '2026-10-14';
 
 test('formats dates in the device timezone near the UTC date boundary', () => {
-  const previousTimezone = process.env.TZ;
-  process.env.TZ = 'Asia/Tokyo';
-  try {
-    // 00:30 on Oct 14 in Tokyo is still Oct 13 in UTC.
-    assert.equal(localMovementDate(new Date('2026-10-13T15:30:00.000Z')), '2026-10-14');
-  } finally {
-    if (previousTimezone === undefined) delete process.env.TZ;
-    else process.env.TZ = previousTimezone;
-  }
+  // Set TZ before starting Node: some runtimes do not apply changes made inside
+  // the running process to Date's local timezone.
+  const probe = spawnSync(process.execPath, [
+    '--input-type=module',
+    '-e',
+    `import { localMovementDate } from ${JSON.stringify(movementModuleUrl)};
+     process.stdout.write(localMovementDate(new Date('2026-10-13T15:30:00.000Z')));`,
+  ], {
+    encoding: 'utf8',
+    env: { ...process.env, TZ: 'Asia/Tokyo' },
+  });
+
+  assert.equal(probe.status, 0, probe.stderr);
+  // 00:30 on Oct 14 in Tokyo is still Oct 13 in UTC.
+  assert.equal(probe.stdout, '2026-10-14');
 });
 
 function mkEvent(id, date, time, category = 'Movement', title = 'Walk') {
