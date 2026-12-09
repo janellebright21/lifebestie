@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import ts from 'typescript';
 
 async function loadModule(path) {
@@ -11,33 +10,25 @@ async function loadModule(path) {
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
-  const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`;
-  return { namespace: await import(moduleUrl), moduleUrl };
+  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 }
 
-const { namespace: movementModule, moduleUrl: movementModuleUrl } = await loadModule('../src/hooks/useMovement.ts');
-const { getWeeklyMovements, localMovementDate } = movementModule;
+const { getWeeklyMovements, localMovementDate } = await loadModule('../src/hooks/useMovement.ts');
 
 // Use a known Wednesday so week boundaries are predictable.
 // 2026-10-14 is a Wednesday → week starts Sun 2026-10-11, ends Sat 2026-10-17.
 const TODAY = '2026-10-14';
 
-test('formats dates in the device timezone near the UTC date boundary', () => {
-  // Set TZ before starting Node: some runtimes do not apply changes made inside
-  // the running process to Date's local timezone.
-  const probe = spawnSync(process.execPath, [
-    '--input-type=module',
-    '-e',
-    `import { localMovementDate } from ${JSON.stringify(movementModuleUrl)};
-     process.stdout.write(localMovementDate(new Date('2026-10-13T15:30:00.000Z')));`,
-  ], {
-    encoding: 'utf8',
-    env: { ...process.env, TZ: 'Asia/Tokyo' },
-  });
+test('formats local calendar components when they differ from the UTC date', () => {
+  // Simulate a device in Tokyo at 00:30 on Oct 14, while the UTC date is Oct 13.
+  // This keeps the regression deterministic in runtimes that cannot change TZ.
+  const boundaryDate = new Date('2026-10-13T15:30:00.000Z');
+  boundaryDate.getFullYear = () => 2026;
+  boundaryDate.getMonth = () => 9;
+  boundaryDate.getDate = () => 14;
 
-  assert.equal(probe.status, 0, probe.stderr);
-  // 00:30 on Oct 14 in Tokyo is still Oct 13 in UTC.
-  assert.equal(probe.stdout, '2026-10-14');
+  assert.equal(boundaryDate.toISOString().slice(0, 10), '2026-10-13');
+  assert.equal(localMovementDate(boundaryDate), '2026-10-14');
 });
 
 function mkEvent(id, date, time, category = 'Movement', title = 'Walk') {
