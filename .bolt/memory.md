@@ -2,32 +2,39 @@
 
 ## Product intent & audience
 
-- Wellness/companion app ("Bolt"-generated, Vite + React + TypeScript) featuring an AI bestie character **Emma** (3D model viewer, chat, empathy poses like "body-empathetic", "body-proud"), workout tracking, daily planner, meal/grocery/budget suggestions, receipt scanning, and Stripe subscriptions.
+- BestieLife wellness/companion app (Vite + React + TypeScript) featuring an AI bestie character **Emma** (3D model viewer, chat, empathy poses), workout tracking, daily planner, Brain Dump thought-organizer, meal/grocery/budget suggestions, receipt scanning, and Stripe subscriptions.
 - Workout feature is sensitive: existing options, labels, Emma assets, and progress tracking must remain untouched.
 
 ## Brand personality & voice
 
-- Empathetic, supportive companion tone (pose names imply emotional states; "prepare-for-tomorrow", "besties" component naming).
-- Emma character is central to brand identity; her assets are protected from changes.
+- Empathetic, supportive companion tone; Emma is central to brand identity and her assets are protected.
+- Brain Dump guided flow exemplifies voice: warm, brief, nonjudgmental, practical with gentle personality — no clinical therapy language ("Okay, we'll untangle it together…").
+- Named patterns like "besties", "prepare-for-tomorrow", "FloatingBestie" reinforce the persona.
 
 ## Visual design & UX direction
 
-- 3D character rendering via `EmmaModelViewer.tsx` (React + 3D viewer); pose playback currently blends between discrete JSON pose targets (`body-empathetic.json`, etc.), which reads as cycling stills.
-- Preview page already searches GLB animation clips by names like "idle" and "wave" — authored clips with those names would activate continuous playback without code changes.
-- Preferred upgrade path: skeletal animation clips embedded in `Emma-Master.glb` (authored in Blender) with crossfading; fallback is procedural sinusoidal bone offsets (breath/sway) layered on pose targets.
+- 3D Emma via existing reusable `EmmaModelViewer` (props: `modelSrc`, `waveRequest`, `expression`, `activity`, `framing`, callbacks); fallback to flat seated Emma artwork when WebGL/model load fails.
+- Brain Dump modal now embeds 3D Emma in a compact lavender panel in both board and writing views: beside content on wide screens, above on mobile.
+- Emma presentation conventions: wave once on first open, calm empathetic idle; expression shifts (empathetic-listening during guided mode, thinking while organizing); panel accepts `typing` so Emma reacts to writing.
+- Guided conversations show one question at a time with visible conversation turns; Continue/Skip/Back controls always available — never trap the user.
+- Review-before-save pattern: grouped editable suggestion cards (Tasks, Groceries, Notes/Reminders, Feelings/Thoughts), each pre-selected only if savable; nothing saves until explicit "Save selected."
 
 ## Decisions, constraints & rationale
 
-- Keep preview private; nothing published or merged per user instruction.
-- ESLint 9 flat config (`eslint.config.js`) added for React/TypeScript; lint pipeline now active.
-- Minimal-fix policy honored: only lint errors fixed in `EmmaModelViewer.tsx` (empty catch blocks, ambiguous expression); 5 warnings left as-is; workout options/labels, Emma assets, progress tracking untouched.
-- Secrets are managed in Supabase Edge Function secrets, never in code; values are never guessed or exposed.
-- Baseline health at last run: typecheck passes, 91/91 tests pass, build succeeds (pre-existing large-bundle warnings only).
-- Groq AI key already configured; Anthropic + Stripe are missing (7 secrets: `ANTHROPIC_API_KEY`, `AI_DAILY_LIMIT`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_MONTHLY_PRICE_ID`, `STRIPE_TRIAL_DAYS`, `APP_URL`).
+- Minimal-fix policy: only fix lint/type/test issues caused by current work; preserve pre-existing warnings.
+- Brain Dump guided mode extends existing `emma-chat` Edge Function (`brain_dump` mode, Groq-backed) — no new APIs or secrets; existing frontend invocation/error handling reused.
+- Guided + free writing share one combined draft (`combineGuideDraft`); mode switching never erases work.
+- AI-unavailable path: friendly retry plus local keyword-based `fallbackOrganize` sorter so organizer is never a dead end.
+- Notes/feelings are review-only — the save orchestrator centrally blocks writing them anywhere; keywords classifier matches line-start / "to <verb>" patterns to avoid false task classification.
+- Brain Dump storage stays local to signed-in user via existing pattern; no new cloud tables for conversation text.
+- Groq AI key configured; Anthropic + Stripe remain missing (7 secrets: `ANTHROPIC_API_KEY`, `AI_DAILY_LIMIT`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_MONTHLY_PRICE_ID`, `STRIPE_TRIAL_DAYS`, `APP_URL`).
+- Keep preview private; nothing published or merged.
+- Emma 3D upgrade path (from prior work): prefer skeletal animation clips embedded in `Emma-Master.glb` with crossfading; fallback procedural sinusoidal bone offsets. Preferred viewer clip names: "idle", "wave".
 
 ## Open questions & assumptions
 
-- Awaiting user-supplied values for the 7 missing secrets; without `AI_DAILY_LIMIT`, AI features may fall back to defaults or fail.
+- Awaiting user-supplied values for the 7 missing secrets.
 - Stripe integration blocked on webhook endpoint creation and monthly plan price ID.
-- Does the user have (or plan to author) a GLB with `idle`/`wave` animation clips for continuous pose playback? If not, procedural motion stopgap may be requested.
-- 5 remaining lint warnings (stale disable comments, one hook dependency note) — user may want these cleaned up later.
+- Brain Dump 3D Emma rendering/responsive layout not visually verified — needs a quick preview check (WebGL can't be confirmed headlessly).
+- 5 pre-existing lint warnings (stale disable comments, one hook dependency note) — user may want these cleaned up later.
+- Does the user have (or plan to author) a GLB with `idle`/`wave` clips for continuous pose playback? Otherwise procedural motion stopgap may be requested.
