@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef } from 'react';
-import EmmaBoardCompanion from './EmmaBoardCompanion';
 
 const LANES = ['On my mind', 'Do next', 'Not today', 'Just feelings'] as const;
 const COLORS = { Lavender: '#ede9fe', Sage: '#dcfce7', Peach: '#ffedd5', Blue: '#dbeafe' };
@@ -13,23 +12,13 @@ function readNotes(key: string): Note[] {
 }
 
 export default function BrainDumpBoard({ userId, onOrganize, onTypingChange }: { userId: string; onOrganize: (text: string) => void; onTypingChange?: (typing: boolean) => void }) {
-  const [typing, setTyping] = useState(false);
   const typingTimer = useRef<number>();
   useEffect(() => () => window.clearTimeout(typingTimer.current), []);
   const markTyping = () => {
-    setTyping(true);
     onTypingChange?.(true);
     window.clearTimeout(typingTimer.current);
-    typingTimer.current = window.setTimeout(() => { setTyping(false); onTypingChange?.(false); }, 1600);
+    typingTimer.current = window.setTimeout(() => onTypingChange?.(false), 1600);
   };
-  const [hour, setHour] = useState(() => new Date().getHours());
-  useEffect(() => {
-    const update = () => setHour(new Date().getHours());
-    const timer = window.setInterval(update, 60000);
-    document.addEventListener('visibilitychange', update);
-    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', update); };
-  }, []);
-  const morning = hour < 12;
   const storageKey = `lifebestie_brain_board_v1:${userId}`;
   const [notes, setNotes] = useState<Note[]>(() => readNotes(storageKey));
   const [selected, setSelected] = useState<string | null>(null);
@@ -50,8 +39,7 @@ export default function BrainDumpBoard({ userId, onOrganize, onTypingChange }: {
     setMessage(lane === 'Not today' ? "Parked. You don't have to carry everything today." : lane === 'Just feelings' ? "This can just be a feeling. We don't have to turn it into a chore." : 'There we go. One thought in its own little spot.');
   };
   return <div className="space-y-4" onChangeCapture={event => { if (event.target instanceof HTMLTextAreaElement) markTyping(); }}>
-    <div className="flex items-center gap-3 rounded-2xl bg-violet-50 p-3">
-      <EmmaBoardCompanion typing={typing} morning={morning} noteCount={notes.length} />
+    <div className="rounded-2xl bg-violet-50 p-3">
       <p className="text-sm text-gray-700" aria-live="polite">{message}</p>
     </div>
     <p className="text-xs text-gray-500">Your notes stay on this device for this account. Move them by dragging, or use each note's Move to menu.</p>
