@@ -13,9 +13,10 @@
 
 ## Visual design & UX direction
 
-- 3D Emma via existing reusable `EmmaModelViewer` (props: `modelSrc`, `waveRequest`, `expression`, `activity`, `framing`, callbacks); fallback to flat seated Emma artwork when WebGL/model load fails.
-- Brain Dump modal now embeds 3D Emma in a compact lavender panel in both board and writing views: beside content on wide screens, above on mobile.
-- Emma presentation conventions: wave once on first open, calm empathetic idle; expression shifts (empathetic-listening during guided mode, thinking while organizing); panel accepts `typing` so Emma reacts to writing.
+- 3D Emma via existing reusable `EmmaModelViewer` (props: `modelSrc`, `waveRequest`, `expression`, `activity`, `framing`, callbacks); flat seated Emma artwork is deprecated as a fallback except where legacy code retains it.
+- Brain Dump modal embeds 3D Emma in a compact lavender panel in both board and writing views: beside content on wide screens, above on mobile.
+- Board view now has a single Emma visual: `BrainDumpEmmaPanel` 3D panel plus a compact lavender speech/message card ("Put it all here. We can make sense of it together." with rotating supportive replies) — no second Emma illustration.
+- Emma presentation conventions: wave once on first open, calm empathetic idle; expression shifts (empathetic-listening during guided mode, thinking while organizing); panels accept `typing` so Emma reacts to writing.
 - Guided conversations show one question at a time with visible conversation turns; Continue/Skip/Back controls always available — never trap the user.
 - Review-before-save pattern: grouped editable suggestion cards (Tasks, Groceries, Notes/Reminders, Feelings/Thoughts), each pre-selected only if savable; nothing saves until explicit "Save selected."
 
@@ -35,6 +36,6 @@
 
 - Awaiting user-supplied values for the 7 missing secrets.
 - Stripe integration blocked on webhook endpoint creation and monthly plan price ID.
-- Brain Dump 3D Emma rendering/responsive layout not visually verified — needs a quick preview check (WebGL can't be confirmed headlessly).
+- 3D Emma panel in Brain Dump board + guided writing views visually verified in preview (Version 242); no further visual check pending there.
 - 5 pre-existing lint warnings (stale disable comments, one hook dependency note) — user may want these cleaned up later.
 - Does the user have (or plan to author) a GLB with `idle`/`wave` clips for continuous pose playback? Otherwise procedural motion stopgap may be requested.
