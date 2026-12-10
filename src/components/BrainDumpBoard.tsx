@@ -12,14 +12,15 @@ function readNotes(key: string): Note[] {
   } catch { return []; }
 }
 
-export default function BrainDumpBoard({ userId, onOrganize }: { userId: string; onOrganize: (text: string) => void }) {
+export default function BrainDumpBoard({ userId, onOrganize, onTypingChange }: { userId: string; onOrganize: (text: string) => void; onTypingChange?: (typing: boolean) => void }) {
   const [typing, setTyping] = useState(false);
   const typingTimer = useRef<number>();
   useEffect(() => () => window.clearTimeout(typingTimer.current), []);
   const markTyping = () => {
     setTyping(true);
+    onTypingChange?.(true);
     window.clearTimeout(typingTimer.current);
-    typingTimer.current = window.setTimeout(() => setTyping(false), 1600);
+    typingTimer.current = window.setTimeout(() => { setTyping(false); onTypingChange?.(false); }, 1600);
   };
   const [hour, setHour] = useState(() => new Date().getHours());
   useEffect(() => {
