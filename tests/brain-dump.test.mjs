@@ -427,3 +427,119 @@ test('hasRetryable: false when no selected+error', () => {
   ];
   assert.ok(!hasRetryable(suggestions));
 });
+
+// ── Guided-mode draft preservation ───────────────────────────────────────────
+
+const {
+  combineGuideDraft,
+  fallbackOrganize,
+  withDefaultSelection,
+} = await loadModule('../src/lib/brainDumpLogic.ts');
+
+test('combineGuideDraft: free text and guided answers merge without losing either', () => {
+  const combined = combineGuideDraft(
+    'buy milk',
+    [
+      { promptIndex: 1, answer: 'call the dentist' },
+      { promptIndex: 0, answer: 'big work deadline looming' },
+    ],
+  );
+  assert.equal(combined, 'buy milk\n\nbig work deadline looming\n\ncall the dentist');
+});
+
+test('combineGuideDraft: skipped questions produce no empty chunks', () => {
+  const combined = combineGuideDraft('', [
+    { promptIndex: 0, answer: 'worried about the week' },
+    { promptIndex: 1, answer: '' },
+    { promptIndex: 2, answer: 'milk' },
+  ]);
+  assert.equal(combined, 'worried about the week\n\nmilk');
+});
+
+test('combineGuideDraft: switching guided→free keeps in-progress answer', () => {
+  const combined = combineGuideDraft('', [{ promptIndex: 0, answer: 'dentist' }], 'and refill prescription');
+  assert.equal(combined, 'dentist\n\nand refill prescription');
+});
+
+test('combineGuideDraft: empty inputs produce empty draft', () => {
+  assert.equal(combineGuideDraft('', [], ''), '');
+});
+
+// ── Local fallback organizer ────────────────────────────────────────────────
+
+test('fallbackOrganize: classifies action lines as tasks', () => {
+  const result = fallbackOrganize('call the dentist\npay the water bill');
+  assert.equal(result.suggestions.length, 2);
+  assert.ok(result.suggestions.every((s) => s.type === 'task'));
+});
+
+test('fallbackOrganize: classifies grocery items and feelings separately', () => {
+  const result = fallbackOrganize('buy milk and eggs\nfeeling overwhelmed about the week');
+  const types = result.suggestions.map((s) => s.type);
+  assert.ok(types.includes('grocery'), 'milk/eggs should be grocery');
+  assert.ok(types.includes('feeling'), 'overwhelmed should be a feeling');
+});
+
+test('fallbackOrganize: neutral lines become notes, all start unchecked', () => {
+  const result = fallbackOrganize('the book club might move to Thursdays');
+  assert.equal(result.suggestions[0].type, 'note');
+  assert.equal(result.suggestions[0].selected, false);
+  assert.ok(result.text.length > 0);
+});
+
+test('fallbackOrganize: respects the 20-suggestion cap', () => {
+  const many = Array.from({ length: 30 }, (_, i) => `call person ${i}`).join('\n');
+  const result = fallbackOrganize(many);
+  assert.equal(result.suggestions.length, 20);
+});
+
+// ── Review defaults: selected-by-default only for savable types ─────────────
+
+test('withDefaultSelection: tasks selected, review-only notes/feelings not', () => {
+  const suggestions = [
+    { id: '1', type: 'task', title: 'Call dentist', selected: false, status: 'pending', category: 'Other', priority: 'medium' },
+    { id: '2', type: 'grocery', title: 'Milk', selected: false, status: 'pending', groceryCategory: 'Dairy' },
+    { id: '3', type: 'note', title: 'Reminder-ish', selected: false, status: 'pending' },
+    { id: '4', type: 'feeling', title: 'Overwhelmed', selected: false, status: 'pending' },
+  ];
+  const withDefaults = withDefaultSelection(suggestions, ALL_MODULES);
+  assert.equal(withDefaults[0].selected, true, 'task should default to selected');
+  assert.equal(withDefaults[1].selected, true, 'grocery should default to selected when module enabled');
+  assert.equal(withDefaults[2].selected, false, 'note is review only');
+  assert.equal(withDefaults[3].selected, false, 'feeling is review only');
+});
+
+test('withDefaultSelection: grocery unselected when grocery module disabled', () => {
+  const suggestions = [
+    { id: '1', type: 'grocery', title: 'Milk', selected: false, status: 'pending', groceryCategory: 'Dairy' },
+  ];
+  const withDefaults = withDefaultSelection(suggestions, NO_GROCERY);
+  assert.equal(withDefaults[0].selected, false);
+});
+
+// ── Save-only-after-confirmation invariants ─────────────────────────────────
+
+test('save orchestrator: notes and feelings are never saved', async () => {
+  const calls = [];
+  const saveOne = async (s) => { calls.push(s.type); return { success: true, id: 'x' }; };
+  const save = createSaveOrchestrator(saveOne);
+  const suggestions = [
+    { id: 'a', type: 'note', title: 'N', selected: true, status: 'pending' },
+    { id: 'b', type: 'feeling', title: 'F', selected: true, status: 'pending' },
+  ];
+  const results = await save(suggestions);
+  assert.equal(calls.length, 0, 'saveOne must not be called for review-only types');
+  assert.equal(results.get('a').status, 'error');
+  assert.equal(results.get('b').status, 'error');
+});
+
+test('save orchestrator: unselected suggestions are never written', async () => {
+  let calls = 0;
+  const saveOne = async () => { calls += 1; return { success: true, id: 'x' }; };
+  const save = createSaveOrchestrator(saveOne);
+  const suggestions = [
+    { id: 'a', type: 'task', title: 'Task A', selected: false, status: 'pending' },
+  ];
+  await save(suggestions);
+  assert.equal(calls, 0, 'nothing saves until the user confirms selection');
+});

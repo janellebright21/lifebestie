@@ -6,7 +6,7 @@ import { EmmaMasterController, measureEmmaEnvelope, type EmmaActivity } from './
 const envelopeCache = new Map<string,THREE.Box3>();
 const idlePhases = new Map<string,number>();
 let lastGreeting = 0;
-function shouldGreet(){let last=lastGreeting;try{last=Math.max(last,Number(sessionStorage.getItem('emma-last-greeting'))||0);}catch{} const now=Date.now();if(now-last<20*60*1000)return false;lastGreeting=now;try{sessionStorage.setItem('emma-last-greeting',String(now));}catch{}return true;}
+function shouldGreet(){let last=lastGreeting;try{last=Math.max(last,Number(sessionStorage.getItem('emma-last-greeting'))||0);}catch{/* ignore */} const now=Date.now();if(now-last<20*60*1000)return false;lastGreeting=now;try{sessionStorage.setItem('emma-last-greeting',String(now));}catch{/* ignore */}return true;}
 interface Props {
   modelSrc: string; waveRequest: number; expression: string;
   activity?: EmmaActivity; greetOnArrival?: boolean;
@@ -80,7 +80,7 @@ export default function EmmaModelViewer(props: Props) {
     const visibility = () => document.hidden ? stop() : start();
     const lost = (event: Event) => {event.preventDefault(); fail('WebGL context lost');};
     const resize = new ResizeObserver(() => {fit();start();}); resize.observe(container);
-    const observer = new IntersectionObserver(entries => {onscreen = entries.some(e => e.isIntersecting); onscreen ? start() : stop();}); observer.observe(container);
+    const observer = new IntersectionObserver(entries => {onscreen = entries.some(e => e.isIntersecting); if (onscreen) start(); else stop();}); observer.observe(container);
     renderer.domElement.addEventListener('webglcontextlost',lost); media.addEventListener('change',preference); document.addEventListener('visibilitychange',visibility);
     new GLTFLoader().load(props.modelSrc, gltf => {
       if (disposed || failed) {disposeModel(gltf.scene); return;}

@@ -13,11 +13,23 @@ async function loadModule(path) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 }
 
-const { getWeeklyMovements } = await loadModule('../src/hooks/useMovement.ts');
+const { getWeeklyMovements, localMovementDate } = await loadModule('../src/hooks/useMovement.ts');
 
 // Use a known Wednesday so week boundaries are predictable.
 // 2026-10-14 is a Wednesday → week starts Sun 2026-10-11, ends Sat 2026-10-17.
 const TODAY = '2026-10-14';
+
+test('formats local calendar components when they differ from the UTC date', () => {
+  // Simulate a device in Tokyo at 00:30 on Oct 14, while the UTC date is Oct 13.
+  // This keeps the regression deterministic in runtimes that cannot change TZ.
+  const boundaryDate = new Date('2026-10-13T15:30:00.000Z');
+  boundaryDate.getFullYear = () => 2026;
+  boundaryDate.getMonth = () => 9;
+  boundaryDate.getDate = () => 14;
+
+  assert.equal(boundaryDate.toISOString().slice(0, 10), '2026-10-13');
+  assert.equal(localMovementDate(boundaryDate), '2026-10-14');
+});
 
 function mkEvent(id, date, time, category = 'Movement', title = 'Walk') {
   return { id, title, event_date: date, event_time: time ?? null, category, notes: null, location: null };
