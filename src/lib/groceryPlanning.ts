@@ -11,7 +11,7 @@ const UNIT_ALIASES: Record<string, string> = {
 
 export function canonicalGroceryUnit(unit?: string): string {
   const key = (unit ?? '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/\.$/, '');
-  return UNIT_ALIASES[key] ?? key;
+  return Object.prototype.hasOwnProperty.call(UNIT_ALIASES, key) ? UNIT_ALIASES[key]! : key;
 }
 
 export function mealIsInGroceryWeek(date: string | null | undefined, start: string): boolean {
@@ -37,4 +37,11 @@ export function groceryQuantity(q?: string): number | null {
   const frac = value.match(/^(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)$/);
   if (frac) return Number(frac[3]) ? Number(frac[1] ?? 0) + Number(frac[2]) / Number(frac[3]) : null;
   return /^(?:\d+|\d*\.\d+)$/.test(value) ? Number(value) : null;
+}
+
+export function groceryUnitLabel(unit: string, quantity?: string): string {
+  const canonical = canonicalGroceryUnit(unit);
+  if (groceryQuantity(quantity) === 1) return canonical;
+  if (canonical === 'box') return 'boxes';
+  return ['cup','bag','jar','can','clove'].includes(canonical) ? canonical + 's' : canonical;
 }

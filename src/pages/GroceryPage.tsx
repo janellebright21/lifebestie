@@ -1,6 +1,6 @@
 import { mealIsInGroceryWeek, parseGroceryIngredient } from '../lib/groceryPlanning';
 import { getTodayLocal, addDaysLocal } from '../lib/localDate';
-import { canonicalGroceryUnit, groceryQuantity } from '../lib/groceryPlanning';
+import { canonicalGroceryUnit, groceryQuantity, groceryUnitLabel } from '../lib/groceryPlanning';
 import { useState, useEffect, useRef } from 'react';
 import { Plus, Sparkles, ShoppingCart, Check, RefreshCw, Calendar, UtensilsCrossed, Play, Pencil, DollarSign, Lightbulb, EyeOff, Eye, Trash2, ChevronRight, X, Package } from 'lucide-react';
 import {
@@ -846,7 +846,7 @@ function WeeklyItemRow({
           )}
           {item.quantity && !isSkipped && (
             <span className={`text-xs font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${colors.bg} ${colors.text}`}>
-              {item.quantity}{item.unit ? ` ${item.unit}` : ''}
+              {item.quantity}{item.unit ? ' ' + groceryUnitLabel(item.unit, item.quantity) : ''}
             </span>
           )}
         </div>
@@ -1327,6 +1327,7 @@ function MealPlannerModal({
   const [name, setName] = useState('');
   const [mealType, setMealType] = useState<MealType>('Dinner');
   const [mealDate, setMealDate] = useState(today);
+  const addsToCurrentWeek = mealIsInGroceryWeek(mealDate, getWeekStart());
   const [ingredientsRaw, setIngredientsRaw] = useState('');
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
@@ -1465,7 +1466,7 @@ function MealPlannerModal({
                 />
                 {ingredientsRaw.trim() && (
                   <p className="text-xs text-gray-400">
-                    {parseIngredients(ingredientsRaw).length} ingredient{parseIngredients(ingredientsRaw).length !== 1 ? 's' : ''} will be added to your grocery list
+                    {parseIngredients(ingredientsRaw).length} ingredient{parseIngredients(ingredientsRaw).length !== 1 ? 's' : ''} {addsToCurrentWeek ? 'will be added to your grocery list' : 'will be saved with this meal'}
                   </p>
                 )}
               </div>
@@ -1481,7 +1482,7 @@ function MealPlannerModal({
                 ) : (
                   <>
                     <Check size={15} />
-                    Save Meal & Add to Grocery List
+                    {addsToCurrentWeek ? 'Save Meal & Add to Grocery List' : 'Save Meal'}
                   </>
                 )}
               </button>
