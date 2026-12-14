@@ -1,0 +1,17 @@
+import {readFileSync} from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
+import {runInNewContext} from 'node:vm';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+const src=p=>readFileSync(new URL('../src/'+p,import.meta.url),'utf8');
+const strip=s=>stripTypeScriptTypes(s.replaceAll('export ',''));
+const w=src('hooks/useWeeklyGroceryList.ts');
+const code=strip(src('lib/localDate.ts')+'\n'+src('lib/groceryPlanning.ts').split('\n').slice(1).join('\n')+'\n'+w.slice(w.indexOf('const PRICE_RANGES:'),w.indexOf('export function useWeeklyGroceryList')));
+const {generateWeeklyItems:make,parseGroceryIngredient:parse,groceryUnitLabel:label}=runInNewContext(code+'\n({generateWeeklyItems,parseGroceryIngredient,groceryUnitLabel})');
+const meal=(name,ingredients,meal_date='2026-12-14')=>({name,ingredients,meal_date,created_at:'2026-12-13T18:00:00Z'});
+const ing=(name,quantity='1',unit='cup')=>({name,quantity,unit,category:'Pantry'});
+const list=meals=>make([],[],[],[],meals,[],'2026-12-14');
+test('includes every scheduled ingredient even above the suggestion cap',()=>{const out=list([meal('Dinner',Array.from({length:19},(_,i)=>ing('Ingredient '+(i+1))))]);assert.equal(out.length,19);assert.equal(out[18].name,'Ingredient 19')});
+test('limits scheduled ingredients to Monday through Sunday',()=>{const out=list([meal('prior',[ing('A')],'2026-12-13'),meal('Monday',[ing('B')]),meal('Sunday',[ing('C')],'2026-12-20'),meal('later',[ing('D')],'2026-12-21')]);assert.equal(Array.from(out.map(i=>i.name)).sort().join(','),'B,C')});
+test('combines equivalent unit labels while preserving different units and both meal names',()=>{const out=list([meal('Dinner',[ing('Oats','2','cups')]),meal('Lunch',[ing('oats'),ing('Oats','1','oz')])]);assert.equal(out.length,2);assert.equal(out[0].quantity,'3');assert.equal(out[0].mealSources.length,2);assert.equal(label(out[0].unit,out[0].quantity),'cups')});
+test('parses typed ingredient amounts without mistaking ordinary names',()=>{assert.equal(parse('1 1/2 cups flour').quantity,'1 1/2');assert.equal(parse('1 1/2 cups flour').name,'flour');assert.equal(parse('2% milk').name,'2% milk')});

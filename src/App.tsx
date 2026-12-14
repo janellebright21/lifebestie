@@ -451,8 +451,9 @@ export default function App() {
     await supabase.from('grocery_items').delete().eq('id', id).eq('user_id', userId);
   }
 
-  async function addWeeklyItem(name: string, category: GroceryCategory, source: import('./lib/supabase').WeeklyGrocerySource) {
-    await weeklyGrocery.addWeeklyItem(name, category, source);
+  async function addWeeklyItem(name: string, category: GroceryCategory, source: import('./lib/supabase').WeeklyGrocerySource, quantity?: string, unit?: string, mealSources?: string[]) {
+    await weeklyGrocery.addWeeklyItem(name, category, source, quantity, unit, mealSources);
+    if (source === 'meal') return;
     await userMemory.upsertGroceryHabit(name, category);
     // Use name + current week start as the unique source so same item in same week
     // cannot earn duplicate points across retries or multiple tabs.
@@ -480,7 +481,8 @@ export default function App() {
     await userMemory.decreaseGroceryHabit(name);
   }
 
-  async function planMeals(_mealIds: string[], ingredients: MealIngredient[]) {
+  async function planMeals(_mealIds: string[], ingredients: MealIngredient[], replace = false) {
+    if (replace) { await weeklyGrocery.replaceMealIngredients(ingredients); return; }
     for (const ing of ingredients) {
       await weeklyGrocery.addWeeklyItem(
         ing.name,

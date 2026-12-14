@@ -1,3 +1,4 @@
+import { addDaysLocal, getTodayLocal } from '../lib/localDate';
 import { useState, useEffect, useCallback } from 'react';
 import { Event, Task, GroceryItem, WeeklyGroceryItem } from '../lib/supabase';
 
@@ -14,9 +15,7 @@ interface CachedResult {
 }
 
 function getTomorrow(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return d.toISOString().split('T')[0];
+  return addDaysLocal(getTodayLocal(), 1);
 }
 
 function loadCache(): CachedResult | null {

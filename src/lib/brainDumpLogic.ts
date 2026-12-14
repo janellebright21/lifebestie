@@ -1,6 +1,6 @@
 import type { ModuleId, TaskCategory, TaskPriority } from './supabase';
 
-export type SuggestionType = 'task' | 'grocery' | 'note';
+export type SuggestionType = 'task' | 'grocery' | 'note' | 'feeling';
 
 export type SuggestionStatus = 'pending' | 'saving' | 'saved' | 'error';
 
@@ -25,6 +25,33 @@ export interface BrainDumpResult {
   suggestions: BrainDumpSuggestion[];
 }
 
+export interface GuideAnswer {
+  promptIndex: number;
+  answer: string;
+}
+
+export const GUIDE_PROMPTS = [
+  "Okay, we'll untangle it together. What's taking up the most space in your head right now?",
+  "What needs doing at home, at work, or for the kids? Messy lists are welcome here.",
+  "Anything you need to buy, pick up, or remember? The milk counts. So does that appointment.",
+  "And what do you need for yourself? Something can be a feeling without becoming another chore.",
+  "Anything else hanging around? We can stop here, too. You don't have to solve your whole life today.",
+] as const;
+
+/** Combine free writing and guided answers into one ordered draft. Never drops either side. */
+export function combineGuideDraft(freeText: string, answers: GuideAnswer[], currentAnswer = ''): string {
+  const parts: string[] = [];
+  const free = freeText.trim();
+  if (free) parts.push(free);
+  for (const a of [...answers].sort((x, y) => x.promptIndex - y.promptIndex)) {
+    const t = a.answer.trim();
+    if (t) parts.push(t);
+  }
+  const current = currentAnswer.trim();
+  if (current) parts.push(current);
+  return parts.join('\n\n');
+}
+
 const MAX_SUGGESTIONS = 20;
 const MAX_TITLE_LENGTH = 200;
 const MAX_TEXT_LENGTH = 2000;
@@ -35,7 +62,7 @@ const VALID_GROCERY_CATEGORIES = new Set<string>([
   'Produce', 'Dairy', 'Meat', 'Seafood', 'Bakery', 'Frozen',
   'Beverages', 'Pantry', 'Snacks', 'Personal Care', 'Household', 'Baby', 'Pet',
 ]);
-const VALID_TYPES = new Set<string>(['task', 'grocery', 'note']);
+const VALID_TYPES = new Set<string>(['task', 'grocery', 'note', 'feeling']);
 
 let idCounter = 0;
 function genId(): string {
@@ -100,6 +127,75 @@ export function normalizeSuggestion(raw: unknown): BrainDumpSuggestion | null {
   return suggestion;
 }
 
+const GROCERY_HINTS = new Set([
+  'milk', 'eggs', 'bread', 'butter', 'cheese', 'yogurt', 'coffee', 'tea', 'sugar', 'flour',
+  'rice', 'pasta', 'cereal', 'chicken', 'beef', 'fish', 'fruit', 'vegetables', 'apples',
+  'bananas', 'salad', 'juice', 'snacks', 'cookies', 'chips', 'dog food', 'cat food', 'diapers',
+  'wipes', 'detergent', 'dish soap', 'paper towels', 'toilet paper', 'shampoo', 'soap',
+  'toothpaste', 'trash bags', 'foil', 'soup', 'beans', 'oatmeal', 'honey', 'maple syrup',
+]);
+const ACTION_STARTS = [
+  'call', 'email', 'text', 'message', 'pay', 'schedule', 'book', 'order', 'buy', 'pick up',
+  'pickup', 'drop off', 'submit', 'send', 'finish', 'complete', 'clean', 'wash', 'fix',
+  'renew', 'cancel', 'sign up', 'register', 'apply', 'make', 'write', 'plan', 'get', 'return',
+  'refill', 'rsvp', 'reply', 'confirm', 'check', 'research', 'look into', 'ask', 'tell',
+];
+const FEELING_HINTS = [
+  'overwhelmed', 'anxious', 'anxiety', 'stressed', 'worried', 'worry', 'nervous', 'sad',
+  'tired', 'exhausted', 'frustrated', 'angry', 'guilty', 'lonely', 'burnt out', 'burned out',
+  'feeling', 'feel like', 'feelings', 'scared', 'afraid', 'dreading', 'excited', 'grateful',
+  'proud', 'hopeful', 'drained', 'on edge', 'can\'t stop thinking', "can't shake",
+];
+
+function classifyLine(line: string): SuggestionType {
+  const lower = line.toLowerCase();
+  const hasAction = ACTION_STARTS.some((v) => lower.startsWith(v) || lower.includes(` to ${v} `));
+  const hasFeeling = FEELING_HINTS.some((w) => lower.includes(w));
+  const hasGrocery = [...GROCERY_HINTS].some((w) => lower.includes(w)) || /^buy\b/.test(lower);
+  if (hasGrocery && !hasFeeling) return 'grocery';
+  if (hasFeeling && !hasAction) return 'feeling';
+  if (hasAction || /need to|remember to|don't forget|do not forget|make sure/.test(lower)) return 'task';
+  if (hasFeeling) return 'feeling';
+  return 'note';
+}
+
+/**
+ * Local keyword-based organizer used when Emma's AI is unreachable, so the
+ * core flow is never a dead end. The draft is classified line by line.
+ */
+export function fallbackOrganize(raw: string): BrainDumpResult {
+  const lines = raw
+    .split(/\n+/)
+    .flatMap((chunk) => chunk.split(/(?<=[.!?])\s+(?=[A-Z"'])/))
+    .map((line) => line.replace(/^[\s\-•*\u2022\d.)]+/, '').trim())
+    .filter(Boolean);
+
+  const suggestions: BrainDumpSuggestion[] = [];
+  for (const line of lines) {
+    if (suggestions.length >= MAX_SUGGESTIONS) break;
+    const title = line.slice(0, MAX_TITLE_LENGTH);
+    if (!title) continue;
+    const type = classifyLine(title);
+    const suggestion: BrainDumpSuggestion = { id: genId(), type, title, selected: false, status: 'pending' };
+    if (type === 'task') { suggestion.category = 'Other'; suggestion.priority = 'medium'; }
+    if (type === 'grocery') { suggestion.groceryCategory = 'Pantry'; }
+    suggestions.push(suggestion);
+  }
+
+  return {
+    text: "Here's a first sort while Emma's AI is taking a breather. Review the piles and move anything that landed in the wrong spot.",
+    suggestions,
+  };
+}
+
+/** Apply default selection: savable items start checked, review-only items unchecked. */
+export function withDefaultSelection(
+  suggestions: BrainDumpSuggestion[],
+  enabledModules: Set<ModuleId>,
+): BrainDumpSuggestion[] {
+  return suggestions.map((s) => ({ ...s, selected: s.status === 'pending' && canSave(s, enabledModules) }));
+}
+
 /** Validate the full AI response object. Returns null if invalid. */
 export function validateBrainDumpResult(raw: unknown): BrainDumpResult | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -129,7 +225,7 @@ export function filterByModules(
   return suggestions.filter((s) => {
     if (s.type === 'task') return true;
     if (s.type === 'grocery') return enabledModules.has('grocery');
-    if (s.type === 'note') return true;
+    if (s.type === 'note' || s.type === 'feeling') return true;
     return false;
   });
 }
@@ -164,8 +260,15 @@ export function createSaveOrchestrator(saveOne: SaveOneFn) {
     suggestions: BrainDumpSuggestion[],
   ): Promise<Map<string, SaveOutcome>> {
     const results = new Map<string, SaveOutcome>();
+    // Review-only types (notes, feelings) are never written anywhere, even if
+    // a caller marks them selected — nothing saves without a savable type.
+    for (const s of suggestions) {
+      if ((s.type === 'note' || s.type === 'feeling') && s.status !== 'saved') {
+        results.set(s.id, { status: 'error', errorMsg: 'Review only — not saved' });
+      }
+    }
     const toSave = suggestions.filter(
-      (s) => s.selected && s.status !== 'saved' && s.status !== 'saving',
+      (s) => s.selected && s.status !== 'saved' && s.status !== 'saving' && s.type !== 'note' && s.type !== 'feeling',
     );
     for (const s of toSave) {
       try {

@@ -1,3 +1,6 @@
+import { mealIsInGroceryWeek, parseGroceryIngredient } from '../lib/groceryPlanning';
+import { getTodayLocal, addDaysLocal } from '../lib/localDate';
+import { canonicalGroceryUnit, groceryQuantity, groceryUnitLabel } from '../lib/groceryPlanning';
 import { useState, useEffect, useRef } from 'react';
 import { Plus, Sparkles, ShoppingCart, Check, RefreshCw, Calendar, UtensilsCrossed, Play, Pencil, DollarSign, Lightbulb, EyeOff, Eye, Trash2, ChevronRight, X, Package } from 'lucide-react';
 import {
@@ -47,7 +50,7 @@ interface GroceryPageProps {
   onAdd: (name: string, category: GroceryCategory) => Promise<void>;
   onDelete: (id: string) => void;
   onToggleWeekly: (name: string, checked: boolean) => Promise<void>;
-  onAddWeekly: (name: string, category: GroceryCategory, source: WeeklyGrocerySource) => Promise<void>;
+  onAddWeekly: (name: string, category: GroceryCategory, source: WeeklyGrocerySource, quantity?: string, unit?: string, mealSources?: string[]) => Promise<void>;
   onSkipWeekly: (name: string) => Promise<void>;
   onRemoveWeekly: (name: string) => Promise<void>;
   onTogglePantryItem: (name: string) => Promise<void>;
@@ -58,7 +61,7 @@ interface GroceryPageProps {
   onAddMealFull: (opts: { name: string; meal_type: MealType; meal_date: string; ingredients: MealIngredient[] }) => Promise<Meal>;
   onDeleteMeal: (id: string) => void;
   onUpdateMeal: (id: string, patch: Partial<Pick<Meal, 'name' | 'meal_type' | 'meal_date' | 'ingredients'>>) => Promise<void>;
-  onPlanMeals: (mealIds: string[], ingredients: MealIngredient[]) => Promise<void>;
+  onPlanMeals: (mealIds: string[], ingredients: MealIngredient[], replace?: boolean) => Promise<void>;
   spendingSnapshots: SpendingSnapshot[];
   spendingInsights: string[];
   onScanReceipt: (file: File) => Promise<ScanResult | null>;
@@ -88,14 +91,7 @@ const SOURCE_COLORS: Record<WeeklyGrocerySource, string> = {
 
 // ── Ingredient consolidation helpers (shared with MealPlannerSheet logic) ──────
 
-function parseIngQtyLocal(q?: string): number | null {
-  if (!q) return null;
-  const t = q.trim();
-  const frac = t.match(/^(\d+)\s*\/\s*(\d+)$/);
-  if (frac) return parseInt(frac[1]!) / parseInt(frac[2]!);
-  const n = parseFloat(t);
-  return isNaN(n) ? null : n;
-}
+function parseIngQtyLocal(q?: string): number | null { return groceryQuantity(q); }
 
 function formatIngQtyLocal(n: number): string {
   const fracs: [number, string][] = [[1/4,'1/4'],[1/3,'1/3'],[1/2,'1/2'],[2/3,'2/3'],[3/4,'3/4']];
@@ -111,7 +107,7 @@ function mergeIngredientLocal(
   mealName: string
 ) {
   const normName = ing.name.toLowerCase().trim().replace(/\s+/g, ' ');
-  const normUnit = (ing.unit ?? '').toLowerCase().trim();
+  const normUnit = canonicalGroceryUnit(ing.unit);
   const key = `${normName}|${normUnit}`;
   const existing = map.get(key);
   if (!existing) {
@@ -850,7 +846,7 @@ function WeeklyItemRow({
           )}
           {item.quantity && !isSkipped && (
             <span className={`text-xs font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${colors.bg} ${colors.text}`}>
-              {item.quantity}{item.unit ? ` ${item.unit}` : ''}
+              {item.quantity}{item.unit ? ' ' + groceryUnitLabel(item.unit, item.quantity) : ''}
             </span>
           )}
         </div>
@@ -990,7 +986,7 @@ function WeeklyTab({
   onToggleWeekly: (name: string, checked: boolean) => Promise<void>;
   onSkipWeekly: (name: string) => Promise<void>;
   onRemoveWeekly: (name: string) => Promise<void>;
-  onAddWeekly: (name: string, category: GroceryCategory, source: WeeklyGrocerySource) => Promise<void>;
+  onAddWeekly: (name: string, category: GroceryCategory, source: WeeklyGrocerySource, quantity?: string, unit?: string, mealSources?: string[]) => Promise<void>;
   onRegenerateWeekly: () => Promise<void>;
   onAddToMainList: (name: string, category: GroceryCategory) => Promise<void>;
   onUpdateItemPrice: (name: string, price: number) => Promise<void>;
@@ -1001,7 +997,7 @@ function WeeklyTab({
   onAddMeal: (name: string) => Promise<Meal>;
   onDeleteMeal: (id: string) => void;
   onUpdateMeal: (id: string, patch: Partial<Pick<Meal, 'name' | 'meal_type' | 'meal_date' | 'ingredients'>>) => Promise<void>;
-  onPlanMeals: (mealIds: string[], ingredients: MealIngredient[]) => Promise<void>;
+  onPlanMeals: (mealIds: string[], ingredients: MealIngredient[], replace?: boolean) => Promise<void>;
   spendingSnapshots: SpendingSnapshot[];
   spendingInsights: string[];
   onOpenReceiptScanner: () => void;
@@ -1307,7 +1303,8 @@ function parseIngredients(raw: string): MealIngredient[] {
     .split(/[\n,]+/)
     .map((s) => s.trim())
     .filter(Boolean)
-    .map((name) => ({ name, category: guessCategory(name) }));
+    .map(parseGroceryIngredient)
+    .map(ingredient => ({ ...ingredient, category: guessCategory(ingredient.name) }));
 }
 
 const MEAL_TYPE_COLORS: Record<MealType, { bg: string; text: string; dot: string }> = {
@@ -1323,13 +1320,14 @@ function MealPlannerModal({
   onClose,
 }: {
   onAddMealFull: (opts: { name: string; meal_type: MealType; meal_date: string; ingredients: MealIngredient[] }) => Promise<Meal>;
-  onAddWeekly: (name: string, category: GroceryCategory, source: WeeklyGrocerySource) => Promise<void>;
+  onAddWeekly: (name: string, category: GroceryCategory, source: WeeklyGrocerySource, quantity?: string, unit?: string, mealSources?: string[]) => Promise<void>;
   onClose: () => void;
 }) {
-  const today = new Date().toLocaleDateString('en-CA');
+  const today = getTodayLocal();
   const [name, setName] = useState('');
   const [mealType, setMealType] = useState<MealType>('Dinner');
   const [mealDate, setMealDate] = useState(today);
+  const addsToCurrentWeek = mealIsInGroceryWeek(mealDate, getWeekStart());
   const [ingredientsRaw, setIngredientsRaw] = useState('');
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
@@ -1343,9 +1341,9 @@ function MealPlannerModal({
     try {
       const ingredients = parseIngredients(ingredientsRaw);
       const meal = await onAddMealFull({ name: name.trim(), meal_type: mealType, meal_date: mealDate, ingredients });
-      if (meal && ingredients.length > 0) {
+      if (meal && ingredients.length > 0 && mealIsInGroceryWeek(meal.meal_date, getWeekStart())) {
         for (const ing of ingredients) {
-          await onAddWeekly(ing.name, ing.category, 'meal');
+          await onAddWeekly(ing.name, ing.category, 'meal', ing.quantity, ing.unit, [meal.name]);
         }
       }
       setDone(true);
@@ -1468,7 +1466,7 @@ function MealPlannerModal({
                 />
                 {ingredientsRaw.trim() && (
                   <p className="text-xs text-gray-400">
-                    {parseIngredients(ingredientsRaw).length} ingredient{parseIngredients(ingredientsRaw).length !== 1 ? 's' : ''} will be added to your grocery list
+                    {parseIngredients(ingredientsRaw).length} ingredient{parseIngredients(ingredientsRaw).length !== 1 ? 's' : ''} {addsToCurrentWeek ? 'will be added to your grocery list' : 'will be saved with this meal'}
                   </p>
                 )}
               </div>
@@ -1484,7 +1482,7 @@ function MealPlannerModal({
                 ) : (
                   <>
                     <Check size={15} />
-                    Save Meal & Add to Grocery List
+                    {addsToCurrentWeek ? 'Save Meal & Add to Grocery List' : 'Save Meal'}
                   </>
                 )}
               </button>
@@ -1514,17 +1512,14 @@ function WeeklyMealOverview({
 }: {
   meals: Meal[];
   onOpenMealPlanner: () => void;
-  onPlanMeals: (mealIds: string[], ingredients: MealIngredient[]) => Promise<void>;
+  onPlanMeals: (mealIds: string[], ingredients: MealIngredient[], replace?: boolean) => Promise<void>;
 }) {
   const [generating, setGenerating] = useState(false);
   const [generated, setGenerated] = useState(false);
+  const [generateError, setGenerateError] = useState('');
 
   const weekStart = getWeekStart();
-  const weekDates = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(weekStart + 'T12:00:00');
-    d.setDate(d.getDate() + i);
-    return d.toISOString().split('T')[0];
-  });
+  const weekDates = Array.from({ length: 7 }, (_, i) => addDaysLocal(weekStart, i));
 
   const mealsByDate = new Map<string, Meal[]>();
   for (const meal of meals) {
@@ -1545,10 +1540,14 @@ function WeeklyMealOverview({
         mergeIngredientLocal(consolidated, ing, meal.name);
       }
     }
-    await onPlanMeals(weekMeals.map((m) => m.id), Array.from(consolidated.values()));
-    setGenerating(false);
-    setGenerated(true);
-    setTimeout(() => setGenerated(false), 3000);
+    setGenerateError('');
+    try {
+      await onPlanMeals(weekMeals.map((m) => m.id), Array.from(consolidated.values()), true);
+      setGenerated(true);
+      setTimeout(() => setGenerated(false), 3000);
+    } catch (error) {
+      setGenerateError(error instanceof Error ? error.message : 'Could not update your grocery list.');
+    } finally { setGenerating(false); }
   }
 
   return (
@@ -1561,6 +1560,7 @@ function WeeklyMealOverview({
             This Week's Meals
           </p>
           <p className="text-xs text-gray-400 mt-0.5">Planned meals for the week</p>
+          {generateError && <p role="alert" className="text-xs text-red-700">{generateError}</p>}
         </div>
         <button
           onClick={handleGenerate}

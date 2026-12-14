@@ -1,3 +1,4 @@
+import { canonicalGroceryUnit, groceryQuantity } from '../lib/groceryPlanning';
 import { useState } from 'react';
 import { Plus, Trash2, ChevronRight, UtensilsCrossed, Check, Pencil, X } from 'lucide-react';
 import { Meal, MealIngredient, GroceryCategory, GROCERY_CATEGORIES, getCategoryColors } from '../lib/supabase';
@@ -14,14 +15,7 @@ interface Props {
 
 type View = 'list' | 'select' | 'preview';
 
-function parseQty(q?: string): number | null {
-  if (!q) return null;
-  const trimmed = q.trim();
-  const frac = trimmed.match(/^(\d+)\s*\/\s*(\d+)$/);
-  if (frac) return parseInt(frac[1]) / parseInt(frac[2]);
-  const num = parseFloat(trimmed);
-  return isNaN(num) ? null : num;
-}
+function parseQty(q?: string): number | null { return groceryQuantity(q); }
 
 function formatQty(n: number): string {
   if (Math.abs(n - 0.25) < 0.005) return '1/4';
@@ -38,7 +32,7 @@ function mergeIngredient(
   mealName: string
 ) {
   const normName = ing.name.toLowerCase().trim().replace(/\s+/g, ' ');
-  const normUnit = (ing.unit ?? '').toLowerCase().trim();
+  const normUnit = canonicalGroceryUnit(ing.unit);
   const key = `${normName}|${normUnit}`;
   const existing = map.get(key);
   if (!existing) {

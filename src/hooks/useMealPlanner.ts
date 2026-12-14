@@ -1,20 +1,25 @@
+import { canonicalGroceryUnit, groceryQuantity } from '../lib/groceryPlanning';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase, dbError, Meal, MealIngredient, MealType } from '../lib/supabase';
 
-const MEMORY_ID_KEY = 'lifebestie_memory_id';
+async function requireMealMemoryId(userId: string): Promise<string> {
+  const read = () => supabase.from('user_memory').select('id').eq('user_id', userId).maybeSingle();
+  const existing = await read();
+  if (existing.error) { dbError('user_memory (meal lookup)', existing.error); throw new Error('Could not load your meal profile. Please try again.'); }
+  if (existing.data?.id) return existing.data.id;
+  const { error } = await supabase.from('user_memory').upsert({ user_id: userId }, { onConflict: 'user_id', ignoreDuplicates: true });
+  if (error) dbError('user_memory (meal setup)', error);
+  const ready = await read();
+  if (ready.data?.id) return ready.data.id;
+  if (ready.error) dbError('user_memory (meal setup lookup)', ready.error);
+  throw new Error('Could not set up your meal profile. Please try again.');
+}
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 
 const DEV = import.meta.env.DEV;
 
-function parseIngQty(q?: string): number | null {
-  if (!q) return null;
-  const t = q.trim();
-  const frac = t.match(/^(\d+)\s*\/\s*(\d+)$/);
-  if (frac) return parseInt(frac[1]!) / parseInt(frac[2]!);
-  const n = parseFloat(t);
-  return isNaN(n) ? null : n;
-}
+function parseIngQty(q?: string): number | null { return groceryQuantity(q); }
 
 function formatIngQty(n: number): string {
   const fracs: [number, string][] = [[1/4,'1/4'],[1/3,'1/3'],[1/2,'1/2'],[2/3,'2/3'],[3/4,'3/4']];
@@ -53,7 +58,6 @@ async function fetchIngredients(mealName: string): Promise<MealIngredient[]> {
 export function useMealPlanner() {
   const [meals, setMeals] = useState<Meal[]>([]);
   const [loading, setLoading] = useState(true);
-  const memoryId = localStorage.getItem(MEMORY_ID_KEY);
   const mealsRef = useRef<Meal[]>([]);
 
   useEffect(() => {
@@ -91,7 +95,7 @@ export function useMealPlanner() {
     const meal_date = localDateStr();
     const ingredients = await fetchIngredients(name);
     const payload = {
-      memory_id: memoryId,
+      memory_id: await requireMealMemoryId(user.id),
       user_id: user.id,
       name,
       meal_date,
@@ -152,7 +156,7 @@ export function useMealPlanner() {
     if (DEV) console.log('[useMealPlanner] addMealFull: submitted meal_date =', opts.meal_date);
 
     const payload = {
-      memory_id: memoryId,
+      memory_id: await requireMealMemoryId(user.id),
       user_id: user.id,
       name: opts.name,
       meal_type: opts.meal_type,
@@ -216,7 +220,7 @@ export function useMealPlanner() {
       .from('meals')
       .insert({
         user_id: user.id,
-        memory_id: memoryId,
+        memory_id: await requireMealMemoryId(user.id),
         name: source.name,
         meal_type: source.meal_type,
         meal_date: newDate,
@@ -246,7 +250,7 @@ export function useMealPlanner() {
       if (!meal) continue;
       for (const ing of meal.ingredients) {
         const normName = ing.name.toLowerCase().trim().replace(/\s+/g, ' ');
-        const normUnit = (ing.unit ?? '').toLowerCase().trim();
+        const normUnit = canonicalGroceryUnit(ing.unit);
         const key = `${normName}|${normUnit}`;
         const existing = consolidated.get(key);
         if (!existing) {
