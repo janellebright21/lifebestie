@@ -51,7 +51,23 @@ export default function EmmaModelViewer(props: Props) {
     const scene = new THREE.Scene(), camera = new THREE.OrthographicCamera(-1,1,1,-1,.01,100);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,1.5)); renderer.setClearColor(0,0);
     renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
-    renderer.domElement.style.cssText = 'display:block;width:100%;height:100%'; container.appendChild(renderer.domElement);
+    // Display the rendered frame in a 2D canvas so iframe compositing can
+    // never drop the transparent WebGL layer after a successful draw.
+    const presentation = document.createElement('canvas');
+    const context = presentation.getContext('2d');
+    const output = context ? presentation : renderer.domElement;
+    output.style.cssText = 'display:block;width:100%;height:100%';
+    container.appendChild(output);
+    function presentFrame() {
+      if (!context) return;
+      const source = renderer.domElement;
+      if (presentation.width !== source.width || presentation.height !== source.height) {
+        presentation.width = source.width;
+        presentation.height = source.height;
+      }
+      context.globalCompositeOperation = 'copy';
+      context.drawImage(source,0,0);
+    }
     scene.add(new THREE.HemisphereLight(0xffffff,0x786981,2)); const key = new THREE.DirectionalLight(0xfff5e9,2.5); key.position.set(2,3,4); scene.add(key);
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     const stop = () => {if (raf) cancelAnimationFrame(raf); raf = 0; previous = 0;};
@@ -113,6 +129,7 @@ export default function EmmaModelViewer(props: Props) {
       try {
         if (!container.clientWidth || !container.clientHeight) return;
         controller?.update(dt); renderer.render(scene,camera); checkFrame(time);
+        if (readyFrame && !failed && misses === 0) presentFrame();
       } catch (error) {fail(error instanceof Error ? error.message : 'Emma render failed'); return;}
       if (!failed && (!media.matches || !readyFrame || misses > 0)) raf = requestAnimationFrame(draw);
     };
@@ -138,7 +155,7 @@ export default function EmmaModelViewer(props: Props) {
     return () => {
       disposed = true; stop(); refresh.current = () => {}; control.current = undefined; if(controller)idlePhases.set(latest.current.framing??'full',controller.idleTime); controller?.dispose();
       resize.disconnect(); observer.disconnect(); media.removeEventListener('change',preference); document.removeEventListener('visibilitychange',visibility); renderer.domElement.removeEventListener('webglcontextlost',lost);
-      if (root) disposeModel(root); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
+      if (root) disposeModel(root); renderer.dispose(); renderer.forceContextLoss(); output.remove();
     };
   }, [props.modelSrc]);
   return <div className="emma-full-body__canvas" ref={host} aria-hidden="true" />;
