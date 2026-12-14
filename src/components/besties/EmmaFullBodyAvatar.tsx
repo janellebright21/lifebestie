@@ -1,4 +1,3 @@
-import { resolveExpressionSrc } from '../../lib/characterAssets';
 import {getEmmaPortrait,subscribeEmmaPortrait} from './emmaPortraitCache';
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import type { AvatarExpression } from '../../lib/supabase';
@@ -38,7 +37,7 @@ export default function EmmaFullBodyAvatar({ expression = 'happy', activity = 'i
     return () => { active = false; if (retry) window.clearTimeout(retry); };
   }, []);
   return <div className="emma-full-body">
-    {!ready && <img className="emma-full-body__poster" src={framing === 'portrait' && poster.src ? poster.src : resolveExpressionSrc('emma', expression)} alt="Emma" style={{position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'contain', objectPosition:framing==='portrait'?'center 25%':'center bottom'}}/>}
+    {!ready && <img className="emma-full-body__poster" src={framing === 'portrait' && poster.src ? poster.src : '/characters/board/emma-seated-afternoon.png'} alt="Emma" style={{position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'contain', objectPosition:framing==='portrait'?'center 25%':'center bottom'}}/>}
     {probeResult.state === 'ready' && !failed && <Suspense fallback={null}><div style={{transition:'none'}} className={ready?"emma-model-layer is-ready":"emma-model-layer"}><ModelViewer modelSrc={probeResult.url} waveRequest={wave} expression={expression} activity={activity} greetOnArrival={greetOnArrival} framing={framing} onReady={() => setReady(true)} onFailure={message => { setReady(false); setFailed(true); setLoadError(message); }} /></div></Suspense>}
     {ready && framing === 'full' && <button className="emma-full-body__interaction" type="button" aria-label="Say hi to Emma" title="Tap Emma for a wave" onClick={() => setWave(n => n + 1)} />}
     {DEV && !ready && <div style={{ position: 'absolute', left: 0, right: 0, bottom: -20, fontSize: 10, lineHeight: 1.3, textAlign: 'center', color: '#6b7280', pointerEvents: 'none', zIndex: 5 }}>
