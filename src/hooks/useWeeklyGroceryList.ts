@@ -1,3 +1,4 @@
+import { canonicalGroceryUnit, capGrocerySuggestions, groceryQuantity, mealIsInGroceryWeek } from '../lib/groceryPlanning';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   supabase,
@@ -433,18 +434,11 @@ function normaliseName(s: string): string {
 
 /** Normalise a unit string for comparison. Empty string = unitless. */
 function normaliseUnit(u?: string): string {
-  return (u ?? '').toLowerCase().trim().replace(/\s+/g, ' ');
+  return canonicalGroceryUnit(u);
 }
 
 /** Parse a quantity string ("2", "1/2", "1.5") to a float. Returns null if not parseable. */
-function parseQtyNum(q?: string): number | null {
-  if (!q) return null;
-  const t = q.trim();
-  const frac = t.match(/^(\d+)\s*\/\s*(\d+)$/);
-  if (frac) return parseInt(frac[1]!) / parseInt(frac[2]!);
-  const n = parseFloat(t);
-  return isNaN(n) ? null : n;
-}
+function parseQtyNum(q?: string): number | null { return groceryQuantity(q); }
 
 /** Format a quantity float back to a clean string. */
 function formatQtyNum(n: number): string {
@@ -462,7 +456,8 @@ function generateWeeklyItems(
   recentHistory: HistoryEntry[],
   events: Event[] = [],
   meals: Meal[] = [],
-  tasks: Task[] = []
+  tasks: Task[] = [],
+  weekStart = getWeekStart(),
 ): WeeklyGroceryItem[] {
   // Global dedup registry — normaliseName(name) → item.
   // For meal ingredients keyed by name+"|"+unit so different units stay separate.
@@ -484,7 +479,7 @@ function generateWeeklyItems(
   // ── 1. MEALS (highest priority) ───────────────────────────────────────────
   // Consolidate meal ingredients: same name+unit → sum quantities.
   // Different units → separate rows. All ingredients tagged with mealSources.
-  const sortedMeals = [...meals].sort(
+  const sortedMeals = meals.filter(meal => mealIsInGroceryWeek(meal.meal_date, weekStart)).sort(
     (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
   );
 
@@ -507,7 +502,7 @@ function generateWeeklyItems(
           price: estimatePrice(ing.name, ing.category),
           estimated: true,
           quantity: ing.quantity?.trim() || undefined,
-          unit: ing.unit?.trim() || undefined,
+          unit: normUnit || undefined,
           mealSources: [meal.name],
         });
       } else {
@@ -516,6 +511,8 @@ function generateWeeklyItems(
         const incomingQty = parseQtyNum(ing.quantity);
         if (existingQty !== null && incomingQty !== null) {
           existing.quantity = formatQtyNum(existingQty + incomingQty);
+        } else if (!existing.quantity && incomingQty !== null) {
+          existing.quantity = ing.quantity;
         }
         // Add source if not already listed
         if (existing.mealSources && !existing.mealSources.includes(meal.name)) {
@@ -613,7 +610,7 @@ function generateWeeklyItems(
     add(name, category, 'recent');
   }
 
-  return [...registry.values()].slice(0, MAX_ITEMS);
+  return capGrocerySuggestions([...registry.values()], MAX_ITEMS);
 }
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
@@ -669,7 +666,7 @@ export function useWeeklyGroceryList(
     // No list for this week — generate, fetch intro message, then persist.
     // Read from refs so this callback doesn't depend on the live props.
     const { habits, routines, recentHistory, events, meals, tasks } = dataRef.current;
-    const items = generateWeeklyItems(habits, routines, recentHistory, events, meals, tasks);
+    const items = generateWeeklyItems(habits, routines, recentHistory, events, meals, tasks, weekStart);
     const weekly_message = await fetchWeeklyIntroMessage(habits, routines, items, meals, events);
 
     const { data: created, error: wglErr } = await supabase
@@ -700,12 +697,19 @@ export function useWeeklyGroceryList(
     const list = listRef.current;
     const userId = userIdRef.current;
     if (!list || !userId) return;
-    setWeeklyList({ ...list, items });
-    await supabase
+    const next = { ...list, items };
+    listRef.current = next;
+    setWeeklyList(next);
+    const { error } = await supabase
       .from('weekly_grocery_lists')
       .update({ items })
       .eq('id', list.id)
       .eq('user_id', userId);
+    if (error) {
+      dbError('weekly_grocery_lists (save)', error);
+      if (listRef.current === next) { listRef.current = list; setWeeklyList(list); }
+      throw new Error('Could not save the weekly grocery list. Please try again.');
+    }
   }
 
   // ─── Public actions ───────────────────────────────────────────────────────
@@ -817,10 +821,26 @@ export function useWeeklyGroceryList(
     await persist(list.items.filter((i) => i.name.toLowerCase() !== name.toLowerCase()));
   }
 
+  async function replaceMealIngredients(ingredients: import('../lib/supabase').MealIngredient[]) {
+    const list = listRef.current;
+    if (!list) throw new Error('The weekly list has not loaded yet. Please try again.');
+    const old = new Map(list.items.filter(item => item.source === 'meal').map(item => [normaliseName(item.name) + '|' + normaliseUnit(item.unit), item]));
+    const mealItems: WeeklyGroceryItem[] = ingredients.map(ing => {
+      const prev = old.get(normaliseName(ing.name) + '|' + normaliseUnit(ing.unit));
+      return {
+        ...prev, name: ing.name.trim(), category: ing.category, source: 'meal',
+        checked: prev?.quantity === ing.quantity ? (prev?.checked ?? false) : false,
+        price: prev?.price ?? estimatePrice(ing.name, ing.category), estimated: prev?.estimated ?? true,
+        quantity: ing.quantity, unit: normaliseUnit(ing.unit) || undefined, mealSources: ing.mealSources,
+      };
+    });
+    await persist([...list.items.filter(item => item.source !== 'meal'), ...mealItems]);
+  }
+
   /** Regenerates auto-suggested items from latest data; preserves manually-added items. */
   async function regenerate() {
     const list = listRef.current;
-    if (!list || !memoryId) return;
+    if (!list) return;
 
     // Keep items the user added themselves so they are never silently removed
     const manualItems = list.items.filter((i) => i.source === 'manual');
@@ -830,7 +850,7 @@ export function useWeeklyGroceryList(
     // needing to be recreated when props change.
     const { habits, routines, recentHistory, events, meals, tasks } = dataRef.current;
 
-    const generated = generateWeeklyItems(habits, routines, recentHistory, events, meals, tasks)
+    const generated = generateWeeklyItems(habits, routines, recentHistory, events, meals, tasks, list.week_start_date)
       .filter((i) => !manualNames.has(i.name.toLowerCase()));
 
     // Manual items go first so they are visually prominent
@@ -852,6 +872,7 @@ export function useWeeklyGroceryList(
     loading,
     toggleWeeklyItem,
     addWeeklyItem,
+    replaceMealIngredients,
     skipWeeklyItem,
     togglePantryItem,
     removeWeeklyItem,

@@ -1,3 +1,4 @@
+import { localDateStr } from './localDate';
 import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
@@ -330,7 +331,7 @@ export function getWeekStart(date = new Date()): string {
   const day = d.getDay(); // 0=Sun … 6=Sat
   const diff = day === 0 ? -6 : 1 - day; // shift to Monday
   d.setDate(d.getDate() + diff);
-  return d.toISOString().split('T')[0];
+  return localDateStr(d);
 }
 
 // ─── Module Settings ──────────────────────────────────────────────────────────

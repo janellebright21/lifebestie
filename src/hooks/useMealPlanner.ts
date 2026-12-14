@@ -1,3 +1,4 @@
+import { canonicalGroceryUnit, groceryQuantity } from '../lib/groceryPlanning';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase, dbError, Meal, MealIngredient, MealType } from '../lib/supabase';
 
@@ -18,14 +19,7 @@ const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 
 const DEV = import.meta.env.DEV;
 
-function parseIngQty(q?: string): number | null {
-  if (!q) return null;
-  const t = q.trim();
-  const frac = t.match(/^(\d+)\s*\/\s*(\d+)$/);
-  if (frac) return parseInt(frac[1]!) / parseInt(frac[2]!);
-  const n = parseFloat(t);
-  return isNaN(n) ? null : n;
-}
+function parseIngQty(q?: string): number | null { return groceryQuantity(q); }
 
 function formatIngQty(n: number): string {
   const fracs: [number, string][] = [[1/4,'1/4'],[1/3,'1/3'],[1/2,'1/2'],[2/3,'2/3'],[3/4,'3/4']];
@@ -256,7 +250,7 @@ export function useMealPlanner() {
       if (!meal) continue;
       for (const ing of meal.ingredients) {
         const normName = ing.name.toLowerCase().trim().replace(/\s+/g, ' ');
-        const normUnit = (ing.unit ?? '').toLowerCase().trim();
+        const normUnit = canonicalGroceryUnit(ing.unit);
         const key = `${normName}|${normUnit}`;
         const existing = consolidated.get(key);
         if (!existing) {
