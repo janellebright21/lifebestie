@@ -1,3 +1,4 @@
+import { resolveExpressionSrc } from '../../lib/characterAssets';
 import {getEmmaPortrait,subscribeEmmaPortrait} from './emmaPortraitCache';
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import type { AvatarExpression } from '../../lib/supabase';
