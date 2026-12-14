@@ -45,7 +45,7 @@ export default function BrainDumpEmmaPanel({ expression = 'calm', activity = 'id
       <div className="relative" style={{ height: 180 }} role="img" aria-label={ariaLabel}>
         {show3d ? (
           <Suspense fallback={null}>
-            <div style={{ position: 'absolute', inset: 0, opacity: ready ? 1 : 0, transition: 'opacity .32s ease' }}>
+            <div style={{ position: 'absolute', inset: 0, opacity: ready ? 1 : 0 }}>
               <ModelViewer
                 modelSrc={modelUrl!}
                 waveRequest={waveRequest}
@@ -59,7 +59,7 @@ export default function BrainDumpEmmaPanel({ expression = 'calm', activity = 'id
           </Suspense>
         ) : null}
         {!ready && (
-          <div style={{ position: 'absolute', inset: 0, opacity: show3d && !ready ? 0 : 1 }} aria-hidden={show3d && !ready}>
+          <div style={{ position: 'absolute', inset: 0, opacity: 1 }} aria-hidden="true">
             <EmmaBoardCompanion typing={typing} morning={new Date().getHours() < 12} noteCount={0} />
           </div>
         )}
