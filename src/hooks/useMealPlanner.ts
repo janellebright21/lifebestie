@@ -1,7 +1,18 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase, dbError, Meal, MealIngredient, MealType } from '../lib/supabase';
 
-const MEMORY_ID_KEY = 'lifebestie_memory_id';
+async function requireMealMemoryId(userId: string): Promise<string> {
+  const read = () => supabase.from('user_memory').select('id').eq('user_id', userId).maybeSingle();
+  const existing = await read();
+  if (existing.error) { dbError('user_memory (meal lookup)', existing.error); throw new Error('Could not load your meal profile. Please try again.'); }
+  if (existing.data?.id) return existing.data.id;
+  const { error } = await supabase.from('user_memory').upsert({ user_id: userId }, { onConflict: 'user_id', ignoreDuplicates: true });
+  if (error) dbError('user_memory (meal setup)', error);
+  const ready = await read();
+  if (ready.data?.id) return ready.data.id;
+  if (ready.error) dbError('user_memory (meal setup lookup)', ready.error);
+  throw new Error('Could not set up your meal profile. Please try again.');
+}
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 
@@ -53,7 +64,6 @@ async function fetchIngredients(mealName: string): Promise<MealIngredient[]> {
 export function useMealPlanner() {
   const [meals, setMeals] = useState<Meal[]>([]);
   const [loading, setLoading] = useState(true);
-  const memoryId = localStorage.getItem(MEMORY_ID_KEY);
   const mealsRef = useRef<Meal[]>([]);
 
   useEffect(() => {
@@ -91,7 +101,7 @@ export function useMealPlanner() {
     const meal_date = localDateStr();
     const ingredients = await fetchIngredients(name);
     const payload = {
-      memory_id: memoryId,
+      memory_id: await requireMealMemoryId(user.id),
       user_id: user.id,
       name,
       meal_date,
@@ -152,7 +162,7 @@ export function useMealPlanner() {
     if (DEV) console.log('[useMealPlanner] addMealFull: submitted meal_date =', opts.meal_date);
 
     const payload = {
-      memory_id: memoryId,
+      memory_id: await requireMealMemoryId(user.id),
       user_id: user.id,
       name: opts.name,
       meal_type: opts.meal_type,
@@ -216,7 +226,7 @@ export function useMealPlanner() {
       .from('meals')
       .insert({
         user_id: user.id,
-        memory_id: memoryId,
+        memory_id: await requireMealMemoryId(user.id),
         name: source.name,
         meal_type: source.meal_type,
         meal_date: newDate,

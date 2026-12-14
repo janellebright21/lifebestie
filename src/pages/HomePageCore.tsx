@@ -1,3 +1,4 @@
+import { addDaysLocal, getTodayLocal } from '../lib/localDate';
 import EmmaAvatarSlot from '../components/besties/EmmaAvatarSlot';
 import { CheckCircle2, Circle, Sparkles, Plus, Calendar, ShoppingCart, X, Pencil, Sunrise, UtensilsCrossed, Activity, Flame, Zap, Wind, Trophy, ListChecks, ArrowRight } from 'lucide-react';
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
@@ -173,6 +174,7 @@ function TomorrowPrepCard({
   const [addingItem, setAddingItem] = useState(false);
   const [newItemText, setNewItemText] = useState('');
   const [saving, setSaving] = useState(false);
+  const [prepSaveError, setPrepSaveError] = useState('');
   const [praiseMsg, setPraiseMsg] = useState('');
   const [praiseVisible, setPraiseVisible] = useState(false);
   const [lowEnergyMode, setLowEnergyMode] = useState(false);
@@ -228,11 +230,18 @@ function TomorrowPrepCard({
       ...customItems.map((c) => c.title),
     ].some((t) => t.toLowerCase() === trimmed.toLowerCase());
     if (alreadyExists) { setNewItemText(''); setAddingItem(false); return; }
+    if (saving) return;
     setSaving(true);
-    await addCustomItem(trimmed);
-    setNewItemText('');
-    setAddingItem(false);
-    setSaving(false);
+    setPrepSaveError('');
+    try {
+      await addCustomItem(trimmed);
+      setNewItemText('');
+      setAddingItem(false);
+    } catch (error) {
+      setPrepSaveError(error instanceof Error ? error.message : 'Could not save this prep item.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -430,6 +439,9 @@ function TomorrowPrepCard({
                 </div>
               )}
 
+              {addingItem && prepSaveError && (
+                <p role="alert" className="mt-2 text-xs text-red-700">{prepSaveError}</p>
+              )}
               {addingItem ? (
                 <div className="flex items-center gap-2 mt-2">
                   <div className="w-4 h-4 rounded-full border-2 border-sky-200 shrink-0" />
@@ -607,11 +619,7 @@ export default function HomePage({
 
   const allTasksComplete = tasks.length > 0 && pendingTasks.length === 0;
 
-  const tomorrowDate = (() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return d.toISOString().split('T')[0];
-  })();
+  const tomorrowDate = addDaysLocal(getTodayLocal(), 1);
   const todayName = new Date().toLocaleDateString('en-US', { weekday: 'long' });
   const todayEvents = events
     .filter((e) => e.event_date === today)

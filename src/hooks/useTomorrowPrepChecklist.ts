@@ -1,5 +1,6 @@
+import { addDaysLocal, getTodayLocal } from '../lib/localDate';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { supabase } from '../lib/supabase';
+import { dbError, supabase } from '../lib/supabase';
 
 export const DEFAULT_PREP_ITEMS = [
   "Review tomorrow's schedule",
@@ -9,15 +10,7 @@ export const DEFAULT_PREP_ITEMS = [
 ];
 
 function getTomorrowDate(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return d.toISOString().split('T')[0];
-}
-
-function addDays(dateStr: string, n: number): string {
-  const d = new Date(dateStr + 'T00:00:00');
-  d.setDate(d.getDate() + n);
-  return d.toISOString().split('T')[0];
+  return addDaysLocal(getTodayLocal(), 1);
 }
 
 function calcStreak(
@@ -34,7 +27,7 @@ function calcStreak(
   let cursor = getTomorrowDate();
   while (completedDates.has(cursor)) {
     streak++;
-    cursor = addDays(cursor, -1);
+    cursor = addDaysLocal(cursor, -1);
   }
   return streak;
 }
@@ -63,6 +56,14 @@ export function useTomorrowPrepChecklist(): TomorrowPrepChecklistResult {
   const [justCompleted, setJustCompleted] = useState(false);
   const [customItems, setCustomItems] = useState<CustomPrepItem[]>([]);
   const prevAllDone = useRef(false);
+  const mutationVersion = useRef(0);
+  const [userId, setUserId] = useState<string | null>(null);
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserId(session?.user.id ?? null);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
   const prepDate = getTomorrowDate();
 
   // Total item count = defaults + custom; used for streak calculation
@@ -76,20 +77,21 @@ export function useTomorrowPrepChecklist(): TomorrowPrepChecklistResult {
 
     async function load() {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user || cancelled) { setLoading(false); return; }
+        if (!userId) { setLoading(false); return; }
+        setLoading(true);
+        const version = mutationVersion.current;
 
         const [checklistRes, customRes] = await Promise.all([
           supabase
             .from('tomorrow_prep_checklist')
             .select('prep_date, checked_items')
-            .eq('user_id', user.id)
+            .eq('user_id', userId)
             .order('prep_date', { ascending: false })
             .limit(60),
           supabase
             .from('user_prep_items')
             .select('id, title')
-            .eq('user_id', user.id)
+            .eq('user_id', userId)
             .order('created_at', { ascending: true }),
         ]);
 
@@ -99,7 +101,8 @@ export function useTomorrowPrepChecklist(): TomorrowPrepChecklistResult {
           const todayRow = rows.find((r) => r.prep_date === prepDate);
           const totalTitles = [...DEFAULT_PREP_ITEMS, ...items.map((c) => c.title)];
           setChecked(new Set(todayRow?.checked_items ?? []));
-          setCustomItems(items);
+          if (customRes.error) dbError('user_prep_items (load)', customRes.error);
+          else if (version === mutationVersion.current) setCustomItems(items);
           setStreak(calcStreak(rows, totalTitles));
           prevAllDone.current = (todayRow?.checked_items?.length ?? 0) >= totalTitles.length;
           setLoading(false);
@@ -112,7 +115,7 @@ export function useTomorrowPrepChecklist(): TomorrowPrepChecklistResult {
     load();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prepDate]);
+  }, [prepDate, userId]);
 
   const persistChecked = useCallback(
     async (items: string[], userId: string) => {
@@ -173,17 +176,22 @@ export function useTomorrowPrepChecklist(): TomorrowPrepChecklistResult {
     const trimmed = title.trim();
     if (!trimmed) return;
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-
-    const { data, error } = await supabase
-      .from('user_prep_items')
-      .insert({ user_id: user.id, title: trimmed })
-      .select('id, title')
-      .single();
-
-    if (!error && data) {
-      setCustomItems((prev) => [...prev, data as CustomPrepItem]);
+    if (!user) throw new Error('Sign in again to save your prep item.');
+    const { error } = await supabase.from('user_prep_items').upsert({ user_id: user.id, title: trimmed }, {
+      onConflict: 'user_id,title', ignoreDuplicates: true,
+    });
+    if (error) {
+      dbError('user_prep_items (save)', error);
+      throw new Error('Could not save this prep item. Please try again.');
     }
+    const { data, error: readError } = await supabase.from('user_prep_items').select('id, title')
+      .eq('user_id', user.id).eq('title', trimmed).single();
+    if (readError || !data) {
+      dbError('user_prep_items (verify save)', readError);
+      throw new Error('Could not confirm the prep item was saved. You can retry safely.');
+    }
+    mutationVersion.current++;
+    setCustomItems((prev) => prev.some((item) => item.id === data.id) ? prev : [...prev, data as CustomPrepItem]);
   }, []);
 
   const deleteCustomItem = useCallback(async (id: string, title: string) => {
@@ -197,6 +205,7 @@ export function useTomorrowPrepChecklist(): TomorrowPrepChecklistResult {
       .eq('user_id', user.id);
 
     if (!error) {
+      mutationVersion.current++;
       setCustomItems((prev) => prev.filter((c) => c.id !== id));
       // Also uncheck it for today if it was checked
       setChecked((prev) => {
